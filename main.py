@@ -17,20 +17,32 @@ LINE = (
 )
 
 
+def validate(text):
+    """Check the gate locally before anything is written."""
+    assert 1 <= len(text) <= 120, f"line must be 1-120 characters, got {len(text)}"
+    assert text.strip(), "line must not be only whitespace"
+    assert "\n" not in text and "\r" not in text, "entry must be a single line"
+    assert text.encode("utf-8").decode("utf-8") == text, "line must round-trip as UTF-8"
+    return text
+
+
 def main(argv):
     output_dir = Path(argv[1]) if len(argv) > 1 else Path("/output")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    text = LINE
-    assert 1 <= len(text) <= 120, f"line must be 1-120 characters, got {len(text)}"
-    assert text.strip(), "line must not be only whitespace"
+    text = validate(LINE)
     data = text.encode("utf-8")
     expected = hashlib.sha256(data).hexdigest()
 
     target = output_dir / "entry.txt"
     staging = output_dir / ".entry.txt.tmp"
-    staging.write_bytes(data)
-    os.replace(staging, target)
+    try:
+        staging.write_bytes(data)
+        os.replace(staging, target)
+    except BaseException:
+        # Never leave a half-written staging file behind for the gate.
+        staging.unlink(missing_ok=True)
+        raise
 
     written = target.read_bytes()
     assert hashlib.sha256(written).hexdigest() == expected, "read-back mismatch"
